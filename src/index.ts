@@ -21,6 +21,7 @@ interface MagicMirrorOptions extends MagicMirrorApi {
     isError: boolean;  // Track if current message is an error
     reading: DexcomReading | undefined;
     clockSpan: HTMLSpanElement | undefined;
+    sugarSpan: HTMLSpanElement | undefined;
 
     // Modal state
     isModalOpen: boolean;
@@ -70,6 +71,7 @@ Module.register("MMM-SugarValue", {
     isError: false,
     reading: undefined,
     clockSpan: undefined,
+    sugarSpan: undefined,
     // Modal state
     isModalOpen: false,
     modalElement: undefined,
@@ -127,6 +129,15 @@ Module.register("MMM-SugarValue", {
                 sugar.className += " text-warning";
             }
 
+            // Stale data indicators
+            const minutesAgo = moment().diff(moment(this.reading.date), 'minutes');
+            if (minutesAgo >= 30) {
+                date.classList.add("text-danger");
+                sugar.classList.add("stale-strikethrough");
+            } else if (minutesAgo >= 15) {
+                date.classList.add("text-warning");
+            }
+
             const trend: HTMLSpanElement = document.createElement("span");
             trend.className = "small";
 
@@ -172,6 +183,7 @@ Module.register("MMM-SugarValue", {
             wrapper.appendChild(reading);
             wrapper.appendChild(date);
             this.clockSpan = date;
+            this.sugarSpan = sugar;
         }
         return wrapper;
     },
@@ -191,6 +203,25 @@ Module.register("MMM-SugarValue", {
         setInterval(() => {
             if (this.clockSpan !== undefined && this.reading !== undefined && this.reading.date !== undefined) {
                 this.clockSpan.textContent = moment(this.reading.date).fromNow();
+
+                const minutesAgo = moment().diff(moment(this.reading.date), 'minutes');
+
+                // Update date element staleness classes
+                this.clockSpan.classList.remove("text-warning", "text-danger");
+                if (minutesAgo >= 30) {
+                    this.clockSpan.classList.add("text-danger");
+                } else if (minutesAgo >= 15) {
+                    this.clockSpan.classList.add("text-warning");
+                }
+
+                // Update sugar element strikethrough
+                if (this.sugarSpan !== undefined) {
+                    if (minutesAgo >= 30) {
+                        this.sugarSpan.classList.add("stale-strikethrough");
+                    } else {
+                        this.sugarSpan.classList.remove("stale-strikethrough");
+                    }
+                }
             }
         }, 30000);
     },

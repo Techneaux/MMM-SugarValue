@@ -12,6 +12,9 @@
 .text-success {
     color: #28a745 !important;
 }
+.stale-strikethrough {
+    text-decoration: line-through;
+}
 
 /* Modal Overlay */
 .sugar-modal-overlay {

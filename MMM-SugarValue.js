@@ -5732,6 +5732,7 @@
         isError: false,
         reading: undefined,
         clockSpan: undefined,
+        sugarSpan: undefined,
         // Modal state
         isModalOpen: false,
         modalElement: undefined,
@@ -5786,6 +5787,15 @@
                 if (this.config.highlimit !== undefined && sugarValue >= this.config.highlimit) {
                     sugar.className += " text-warning";
                 }
+                // Stale data indicators
+                var minutesAgo = moment().diff(moment(this.reading.date), 'minutes');
+                if (minutesAgo >= 30) {
+                    date.classList.add("text-danger");
+                    sugar.classList.add("stale-strikethrough");
+                }
+                else if (minutesAgo >= 15) {
+                    date.classList.add("text-warning");
+                }
                 var trend = document.createElement("span");
                 trend.className = "small";
                 switch (this.reading.trend) {
@@ -5829,6 +5839,7 @@
                 wrapper.appendChild(reading);
                 wrapper.appendChild(date);
                 this.clockSpan = date;
+                this.sugarSpan = sugar;
             }
             return wrapper;
         },
@@ -5851,6 +5862,24 @@
             setInterval(function () {
                 if (_this.clockSpan !== undefined && _this.reading !== undefined && _this.reading.date !== undefined) {
                     _this.clockSpan.textContent = moment(_this.reading.date).fromNow();
+                    var minutesAgo = moment().diff(moment(_this.reading.date), 'minutes');
+                    // Update date element staleness classes
+                    _this.clockSpan.classList.remove("text-warning", "text-danger");
+                    if (minutesAgo >= 30) {
+                        _this.clockSpan.classList.add("text-danger");
+                    }
+                    else if (minutesAgo >= 15) {
+                        _this.clockSpan.classList.add("text-warning");
+                    }
+                    // Update sugar element strikethrough
+                    if (_this.sugarSpan !== undefined) {
+                        if (minutesAgo >= 30) {
+                            _this.sugarSpan.classList.add("stale-strikethrough");
+                        }
+                        else {
+                            _this.sugarSpan.classList.remove("stale-strikethrough");
+                        }
+                    }
                 }
             }, 30000);
         },
