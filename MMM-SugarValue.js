@@ -5712,6 +5712,8 @@
     })));
     });
 
+    var STALE_WARNING_MINUTES = 15;
+    var STALE_DANGER_MINUTES = 30;
     Module.register("MMM-SugarValue", {
         defaults: {
             "usServerUrl": "share1.dexcom.com",
@@ -5744,6 +5746,8 @@
             var _this = this;
             var wrapper = document.createElement("div");
             wrapper.className = "mmm-sugar-value";
+            this.clockSpan = undefined;
+            this.sugarSpan = undefined;
             // Add click handler to open modal
             wrapper.addEventListener("click", function (e) {
                 e.stopPropagation();
@@ -5788,13 +5792,15 @@
                     sugar.className += " text-warning";
                 }
                 // Stale data indicators
-                var minutesAgo = moment().diff(moment(this.reading.date), 'minutes');
-                if (minutesAgo >= 30) {
-                    date.classList.add("text-danger");
-                    sugar.classList.add("stale-strikethrough");
-                }
-                else if (minutesAgo >= 15) {
-                    date.classList.add("text-warning");
+                if (this.reading.date !== undefined) {
+                    var minutesAgo = moment().diff(moment(this.reading.date), 'minutes');
+                    if (minutesAgo >= STALE_DANGER_MINUTES) {
+                        date.classList.add("text-danger");
+                        sugar.classList.add("stale-strikethrough");
+                    }
+                    else if (minutesAgo >= STALE_WARNING_MINUTES) {
+                        date.classList.add("text-warning");
+                    }
                 }
                 var trend = document.createElement("span");
                 trend.className = "small";
@@ -5865,15 +5871,15 @@
                     var minutesAgo = moment().diff(moment(_this.reading.date), 'minutes');
                     // Update date element staleness classes
                     _this.clockSpan.classList.remove("text-warning", "text-danger");
-                    if (minutesAgo >= 30) {
+                    if (minutesAgo >= STALE_DANGER_MINUTES) {
                         _this.clockSpan.classList.add("text-danger");
                     }
-                    else if (minutesAgo >= 15) {
+                    else if (minutesAgo >= STALE_WARNING_MINUTES) {
                         _this.clockSpan.classList.add("text-warning");
                     }
                     // Update sugar element strikethrough
                     if (_this.sugarSpan !== undefined) {
-                        if (minutesAgo >= 30) {
+                        if (minutesAgo >= STALE_DANGER_MINUTES) {
                             _this.sugarSpan.classList.add("stale-strikethrough");
                         }
                         else {
