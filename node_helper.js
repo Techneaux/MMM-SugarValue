@@ -260,6 +260,86 @@
         ModuleNotification["HISTORY_DATA"] = "HISTORY_DATA";
     })(ModuleNotification || (ModuleNotification = {}));
 
+    var READING_MS = 300000;
+    var PUBLICATION_DELAY_MS = 15000;
+    var LATE_RECHECK_MS = 20000;
+    var TIMEOUT_MS = 70000;
+    // Align to the sample time, never to the time we happened to receive it.
+    function nextDelay(sampleTime, now) {
+        var due = sampleTime + READING_MS + PUBLICATION_DELAY_MS;
+        if (due <= now)
+            return LATE_RECHECK_MS;
+        return Math.max(5000, due - now);
+    }
+    function startPolling(api, updateSecs, adaptive, publish) {
+        var interval = isFinite(updateSecs) && updateSecs > 0 ? updateSecs * 1000 : READING_MS;
+        var align = adaptive && interval === READING_MS;
+        var stopped = false;
+        var failures = 0;
+        var next = setTimeout(poll, 500);
+        var deadline;
+        function poll() {
+            var settled = false;
+            var fail = function (message) { return finish({ error: { statusCode: -1, message: message }, readings: [] }); };
+            // A late callback must never publish over a newer reading or start another loop.
+            function finish(response) {
+                if (settled || stopped)
+                    return;
+                settled = true;
+                clearTimeout(deadline);
+                clearTimeout(next);
+                var reading = response.readings[0];
+                var timestamp = reading && reading.date ? reading.date.getTime() : NaN;
+                var now = Date.now();
+                var delay = interval;
+                if (response.error || !isFinite(timestamp) || timestamp > now + 60000) {
+                    var limited = response.error && response.error.statusCode === 429;
+                    if (align || limited) {
+                        delay = limited ? READING_MS : Math.min(READING_MS, 30000 * Math.pow(2, failures));
+                    }
+                    failures = Math.min(failures + 1, 4);
+                    if (!response.error) {
+                        response = { error: { statusCode: -1, message: "No valid reading available" }, readings: [] };
+                    }
+                }
+                else {
+                    failures = 0;
+                    if (align)
+                        delay = nextDelay(timestamp, now);
+                }
+                next = setTimeout(poll, delay);
+                publish(response);
+            }
+            function attempt(number) {
+                if (settled || stopped)
+                    return;
+                try {
+                    api.fetchDataCached(function (response) {
+                        if (settled || stopped)
+                            return;
+                        // Preserve silent transient retries, but never retry a rate limit immediately.
+                        if (response.error && response.error.statusCode !== 429 && number < 3) {
+                            next = setTimeout(function () { return attempt(number + 1); }, number * 1000);
+                        }
+                        else {
+                            finish(response);
+                        }
+                    }, 1);
+                }
+                catch (_a) {
+                    fail("Unable to request readings");
+                }
+            }
+            deadline = setTimeout(function () { return fail("API request timed out"); }, TIMEOUT_MS);
+            attempt(1);
+        }
+        return function () {
+            stopped = true;
+            clearTimeout(next);
+            clearTimeout(deadline);
+        };
+    }
+
     var NodeHelper = require("node_helper");
     module.exports = NodeHelper.create({
         api: undefined,
@@ -267,17 +347,11 @@
             var _this = this;
             switch (notification) {
                 case ModuleNotification.CONFIG:
-                    var config_1 = payload.config;
-                    if (config_1 !== undefined) {
-                        this.api = DexcomApiFactory(config_1.serverUrl, config_1.username, config_1.password);
-                        setTimeout(function () {
-                            if (_this.api) {
-                                _this.fetchData(_this.api, config_1.updateSecs);
-                            }
-                            else {
-                                console.error("[MMM-SugarValue] API not initialized");
-                            }
-                        }, 500);
+                    var config = payload.config;
+                    if (config !== undefined) {
+                        this.stop();
+                        this.api = DexcomApiFactory(config.serverUrl, config.username, config.password);
+                        this.cancelPolling = startPolling(this.api, config.updateSecs, config.adaptivePolling !== false, function (apiResponse) { return _this._sendSocketNotification(ModuleNotification.DATA, { apiResponse: apiResponse }); });
                     }
                     break;
                 case ModuleNotification.REQUEST_HISTORY:
@@ -287,74 +361,11 @@
                     break;
             }
         },
-        // stop: () => {
-        //     stopped = true;
-        // },
-        fetchData: function (api, updateSecs) {
-            var _this = this;
-            var callbackInvoked = false;
-            var timeoutMs = 70000; // 70 second timeout (3 attempts × 20s per request + ~7s backoff delays)
-            // Set timeout to detect if API call gets stuck
-            var timeoutId = setTimeout(function () {
-                if (!callbackInvoked) {
-                    console.error("[MMM-SugarValue] Dexcom API call timed out after " + timeoutMs + "ms");
-                    _this._sendSocketNotification(ModuleNotification.DATA, {
-                        apiResponse: {
-                            error: {
-                                statusCode: -1,
-                                message: "API request timed out after " + (timeoutMs / 1000) + " seconds"
-                            },
-                            readings: []
-                        }
-                    });
-                }
-            }, timeoutMs);
-            // Attempt to fetch data with retry logic
-            try {
-                this.fetchDataWithRetry(api, function (response) {
-                    callbackInvoked = true;
-                    clearTimeout(timeoutId);
-                    _this._sendSocketNotification(ModuleNotification.DATA, { apiResponse: response });
-                }, 3, 1);
-            }
-            catch (error) {
-                callbackInvoked = true; // Prevent timeout from also firing
-                console.error("[MMM-SugarValue] Exception in fetchData:", error);
-                clearTimeout(timeoutId);
-                this._sendSocketNotification(ModuleNotification.DATA, {
-                    apiResponse: {
-                        error: {
-                            statusCode: -1,
-                            message: "Exception in fetchData: " + error
-                        },
-                        readings: []
-                    }
-                });
-            }
-            // Always schedule next poll, regardless of success/failure
-            setTimeout(function () {
-                _this.fetchData(api, updateSecs);
-            }, updateSecs * 1000);
-        },
-        // Retry wrapper - retries are silent (no UI update until final result)
-        fetchDataWithRetry: function (api, callback, maxRetries, attempt) {
-            var _this = this;
-            api.fetchDataCached(function (response) {
-                if (response.error && attempt < maxRetries) {
-                    var delay = Math.pow(2, attempt - 1) * 1000; // 1s, 2s, 4s
-                    console.log("[MMM-SugarValue] Attempt " + attempt + "/" + maxRetries + " failed: " + response.error.message + ". Retrying in " + delay + "ms...");
-                    setTimeout(function () {
-                        _this.fetchDataWithRetry(api, callback, maxRetries, attempt + 1);
-                    }, delay);
-                }
-                else {
-                    // Only callback (which triggers UI update) on success or final failure
-                    if (response.error) {
-                        console.error("[MMM-SugarValue] All " + maxRetries + " attempts failed: " + response.error.message);
-                    }
-                    callback(response);
-                }
-            }, 1);
+        stop: function () {
+            if (this.cancelPolling)
+                this.cancelPolling();
+            this.cancelPolling = undefined;
+            this.api = undefined;
         },
         fetchHistoryData: function (minutes, requestId) {
             var _this = this;
@@ -362,7 +373,10 @@
                 return;
             // Calculate maxCount: ~1 reading per 5 minutes
             var maxCount = Math.ceil(minutes / 5) + 1;
-            this.api.fetchDataCached(function (response) {
+            var api = this.api;
+            api.fetchDataCached(function (response) {
+                if (api !== _this.api)
+                    return;
                 _this._sendSocketNotification(ModuleNotification.HISTORY_DATA, {
                     historyResponse: response,
                     historyRequest: { minutes: minutes, requestId: requestId }

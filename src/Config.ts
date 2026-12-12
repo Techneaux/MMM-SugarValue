@@ -3,6 +3,7 @@ export interface Config {
     euServerUrl: string;
     server: string;
     updateSecs: number;
+    adaptivePolling?: boolean;
     serverUrl: string;
     username: string;
     password: string;

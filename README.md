@@ -9,7 +9,7 @@ Unofficial Magic Mirror module for displaying Dexcom G6 sugar readings via the s
 
 Clone this git repository into your Magic Mirror modules directory using:
 
-    git clone https://github.com/balharrie/MMM-SugarValue.git
+    git clone https://github.com/Techneaux/MMM-SugarValue.git
 
 The repository includes a pre-built version.
 
@@ -38,6 +38,14 @@ The following properties can be configured:
 | `username` | Username for your Dexcom share account. |
 | `password` | Password for your Dexcom share account. |
 | `units` | What units to display the sugar value in. / **Possible values:** `mmol` or `mg`. Defaults to `mmol`. European users will probably want to use `mg` |
+| `updateSecs` | Defaults to 300. A different positive value selects a fixed interval in seconds. |
+| `adaptivePolling` | Defaults to true. Set to false for fixed polling at 300 seconds. |
+
+## Reading updates
+
+At startup the helper requests the latest reading. With the default settings, it schedules the next check five minutes and 15 seconds after the reading's timestamp. If the reading is already overdue, the helper checks again in 20 seconds. It sends each result immediately and keeps the original reading timestamp. History requests do not move the next check.
+
+Transient errors get two silent retries after one and two seconds. Continued failures back off from 30 seconds to five minutes. A rate limit skips the quick retries and waits five minutes. Reconnecting or reloading the display replaces the previous polling loop.
 
 ## Building the module
 
@@ -45,6 +53,7 @@ If you want to build the module yourself use:
 
     npm install
     npm run build
+    npm test
 
 ## FAQ
 

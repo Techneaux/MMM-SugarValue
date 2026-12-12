@@ -14,6 +14,7 @@
     ],
     "author": "Neil Balharrie <neil@balharrie.co.uk>",
     "scripts": {
+        "test": "node --test tests/*.test.cjs",
         "build": "rollup -c",
         "clean": "del-cli --force dist && del-cli MMM-SugarValue.js && del-cli package-lock.json",
         "clean-node": "del-cli --force node_modules"
